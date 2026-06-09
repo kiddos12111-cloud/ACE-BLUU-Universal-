@@ -1,0 +1,255 @@
+local repo = 'https://raw.githubusercontent.com/violin-suzutsuki/LinoriaLib/main/'
+
+local success, Library = pcall(function()
+    return loadstring(game:HttpGet(repo .. 'Library.lua', true))()
+end)
+
+if not success or not Library then
+    error("Failed to load Library. Enable HTTP Requests.")
+end
+
+local ThemeManager = loadstring(game:HttpGet(repo .. 'addons/ThemeManager.lua', true))()
+local SaveManager = loadstring(game:HttpGet(repo .. 'addons/SaveManager.lua', true))()
+
+local Window = Library:CreateWindow({
+    Title = 'BY ACE BLUU',
+    Center = true,
+    AutoShow = true,
+    TabPadding = 8,
+})
+
+local Tabs = {
+    Main = Window:AddTab('Main'),
+    ['UI Settings'] = Window:AddTab('UI Settings'),
+}
+
+local MainGroupBox = Tabs.Main:AddLeftGroupbox('Main Features')
+
+local FlyToggle = MainGroupBox:AddToggle('MyToggle', { Text = 'FLY', Default = false })
+local WalkToggle = MainGroupBox:AddToggle('WalkspeedToggle', { Text = 'Walkspeed', Default = false })
+
+MainGroupBox:AddSlider('WalkspeedSlider', {
+    Text = 'Speed',
+    Default = 16,
+    Min = 16,
+    Max = 200,
+    Rounding = 1,
+    Suffix = 'studs/s'
+})
+
+local AutoCollectToggle = MainGroupBox:AddToggle('AutoCollectToggle', { Text = 'Auto Collect', Default = false })
+local NoclipToggle = MainGroupBox:AddToggle('NoclipToggle', { Text = 'Noclip', Default = false })
+
+-- Watermark
+Library:SetWatermarkVisibility(true)
+local WatermarkConnection = game:GetService('RunService').RenderStepped:Connect(function()
+    Library:SetWatermark(('ACE BLUU | %s fps | %s ms'):format(
+        60,
+        math.floor(game:GetService('Stats').Network.ServerStatsItem['Data Ping']:GetValue())
+    ))
+end)
+
+-- UI Settings
+local MenuGroup = Tabs['UI Settings']:AddLeftGroupbox('Menu')
+MenuGroup:AddButton('Unload', function() Library:Unload() end)
+MenuGroup:AddLabel('Menu bind'):AddKeyPicker('MenuKeybind', { Default = 'End', NoUI = true })
+
+Library.ToggleKeybind = Options.MenuKeybind
+
+ThemeManager:SetLibrary(Library)
+SaveManager:SetLibrary(Library)
+SaveManager:IgnoreThemeSettings()
+SaveManager:SetIgnoreIndexes({ 'MenuKeybind' })
+ThemeManager:SetFolder('MyScriptHub')
+SaveManager:SetFolder('MyScriptHub/Craft a Menu')
+SaveManager:BuildConfigSection(Tabs['UI Settings'])
+ThemeManager:ApplyToTab(Tabs['UI Settings'])
+SaveManager:LoadAutoloadConfig()
+
+-- ==================== FLY ====================
+local flySpeed = 50
+local bodyVelocity = nil
+local flyConnection = nil
+
+FlyToggle:OnChanged(function()
+    local player = game.Players.LocalPlayer
+    local character = player.Character or player.CharacterAdded:Wait()
+    local root = character:WaitForChild("HumanoidRootPart")
+
+    if FlyToggle.Value then
+        bodyVelocity = Instance.new("BodyVelocity")
+        bodyVelocity.Name = "FlyVelocity"
+        bodyVelocity.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+        bodyVelocity.P = 12500
+        bodyVelocity.Parent = root
+
+        flyConnection = game:GetService("RunService").RenderStepped:Connect(function()
+            if not FlyToggle.Value or not root.Parent then return end
+            local moveDir = Vector3.new()
+            local uis = game:GetService("UserInputService")
+            local cam = workspace.CurrentCamera
+
+            if uis:IsKeyDown(Enum.KeyCode.W) then moveDir += cam.CFrame.LookVector end
+            if uis:IsKeyDown(Enum.KeyCode.S) then moveDir -= cam.CFrame.LookVector end
+            if uis:IsKeyDown(Enum.KeyCode.A) then moveDir -= cam.CFrame.RightVector end
+            if uis:IsKeyDown(Enum.KeyCode.D) then moveDir += cam.CFrame.RightVector end
+            if uis:IsKeyDown(Enum.KeyCode.Space) then moveDir += Vector3.new(0,1,0) end
+            if uis:IsKeyDown(Enum.KeyCode.LeftShift) then moveDir -= Vector3.new(0,1,0) end
+
+            bodyVelocity.Velocity = moveDir.Magnitude > 0 and moveDir.Unit * flySpeed or Vector3.new(0,0,0)
+        end)
+    else
+        if bodyVelocity then bodyVelocity:Destroy() bodyVelocity = nil end
+        if flyConnection then flyConnection:Disconnect() flyConnection = nil end
+    end
+end)
+
+-- ==================== WALK SPEED ====================
+local walkspeedConnection = nil
+
+WalkToggle:OnChanged(function()
+    local player = game.Players.LocalPlayer
+    if WalkToggle.Value then
+        local function updateWS()
+            local char = player.Character
+            if char then
+                local hum = char:FindFirstChild("Humanoid")
+                if hum then hum.WalkSpeed = Options.WalkspeedSlider.Value end
+            end
+        end
+        updateWS()
+        Options.WalkspeedSlider:OnChanged(updateWS)
+
+        walkspeedConnection = player.CharacterAdded:Connect(function()
+            task.wait(0.5)
+            updateWS()
+        end)
+    else
+        if walkspeedConnection then walkspeedConnection:Disconnect() walkspeedConnection = nil end
+        local char = player.Character
+        if char then
+            local hum = char:FindFirstChild("Humanoid")
+            if hum then hum.WalkSpeed = 16 end
+        end
+    end
+end)
+
+-- ==================== NOCLIP ====================
+local noclipConnection = nil
+
+local function enableNoclip()
+    if noclipConnection then return end
+    noclipConnection = game:GetService("RunService").Stepped:Connect(function()
+        local char = game.Players.LocalPlayer.Character
+        if char then
+            for _, part in pairs(char:GetDescendants()) do
+                if part:IsA("BasePart") then part.CanCollide = false end
+            end
+        end
+    end)
+end
+
+local function disableNoclip()
+    if noclipConnection then noclipConnection:Disconnect() noclipConnection = nil end
+    local char = game.Players.LocalPlayer.Character
+    if char then
+        for _, part in pairs(char:GetDescendants()) do
+            if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
+                part.CanCollide = true
+            end
+        end
+    end
+end
+
+NoclipToggle:OnChanged(function()
+    if NoclipToggle.Value then enableNoclip() else disableNoclip() end
+end)
+
+-- ==================== OPTIMIZED AUTO COLLECT ====================
+local autoCollectConnection = nil
+local spawnPosition = nil
+
+AutoCollectToggle:OnChanged(function()
+    if AutoCollectToggle.Value then
+        local player = game.Players.LocalPlayer
+        local character = player.Character or player.CharacterAdded:Wait()
+        local root = character:WaitForChild("HumanoidRootPart")
+        spawnPosition = root.Position
+
+        autoCollectConnection = game:GetService("RunService").Heartbeat:Connect(function()
+            pcall(function()
+                local character = player.Character
+                if not character then return end
+                local root = character:FindFirstChild("HumanoidRootPart")
+                if not root then return end
+
+                local rootPos = root.Position
+
+                -- Create Region3 around player (much faster)
+                local region = Region3.new(
+                    rootPos - Vector3.new(150, 100, 150),
+                    rootPos + Vector3.new(150, 100, 150)
+                )
+
+                local parts = workspace:FindPartsInRegion3WithIgnoreList(region, {character}, 50) -- limit results
+
+                local closestPart = nil
+                local closestDist = 9999
+
+                for _, part in ipairs(parts) do
+                    local item = part
+                    local nameLower = item.Name:lower()
+
+                    local isMoney = nameLower:find("money") or nameLower:find("cash") or nameLower:find("coin") or 
+                                   nameLower:find("dollar") or nameLower:find("gem") or nameLower:find("orb") or 
+                                   nameLower:find("drop") or nameLower:find("loot") or nameLower:find("reward") or
+                                   nameLower:find("bill") or nameLower:find("stack")
+
+                    local isBad = nameLower:find("collect") or nameLower:find("sign") or nameLower:find("button") or 
+                                 nameLower:find("base") or nameLower:find("tycoon") or nameLower:find("claim") or
+                                 nameLower:find("spawn") or nameLower:find("map") or nameLower:find("center") or
+                                 nameLower:find("middle") or nameLower:find("start") or nameLower:find("hub")
+
+                    if isMoney and not isBad then
+                        local dist = (part.Position - rootPos).Magnitude
+                        local spawnDist = spawnPosition and (part.Position - spawnPosition).Magnitude or 0
+
+                        if dist < closestDist and dist < 180 and dist > 8 and spawnDist > 50 then
+                            closestDist = dist
+                            closestPart = part
+                        end
+                    end
+                end
+
+                if closestPart then
+                    root.CFrame = closestPart.CFrame + Vector3.new(0, 3.5, 0)
+                    task.wait(0.04)
+                else
+                    task.wait(0.15)
+                end
+            end)
+        end)
+
+        if not NoclipToggle.Value then
+            NoclipToggle:SetValue(true)
+        end
+    else
+        if autoCollectConnection then
+            autoCollectConnection:Disconnect()
+            autoCollectConnection = nil
+        end
+    end
+end)
+
+-- Cleanup
+Library:OnUnload(function()
+    if WatermarkConnection then WatermarkConnection:Disconnect() end
+    if flyConnection then flyConnection:Disconnect() end
+    if walkspeedConnection then walkspeedConnection:Disconnect() end
+    if autoCollectConnection then autoCollectConnection:Disconnect() end
+    if noclipConnection then noclipConnection:Disconnect() end
+    if bodyVelocity then bodyVelocity:Destroy() end
+    print('ACE BLUU Script Unloaded!')
+end)
+
+print("✅ ACE BLUU Script Fully Loaded with Optimized Auto Collect!")
